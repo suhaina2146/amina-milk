@@ -587,6 +587,7 @@ tbody tr{transition:background .12s;}
       <button class="nb active" onclick="pg('dashboard',this)">📊 Dashboard</button>
       <button class="nb" onclick="pg('customers',this)">👥 Customers</button>
       <button class="nb" onclick="pg('deliveries',this)">🚚 Deliveries</button>
+      <button class="nb" onclick="pg('cans',this)">🫙 Cans</button>
       <button class="nb" onclick="pg('reports',this)">📋 Reports</button>
       <button class="nb" onclick="pg('staff',this)">👤 Staff</button>
       <button class="nb" onclick="pg('settings',this)">⚙️ Settings</button>
@@ -608,6 +609,7 @@ tbody tr{transition:background .12s;}
       <button class="nb" onclick="pg('dashboard',this);document.getElementById('mNav').classList.remove('open')">📊 Dashboard</button>
       <button class="nb" onclick="pg('customers',this);document.getElementById('mNav').classList.remove('open')">👥 Customers</button>
       <button class="nb" onclick="pg('deliveries',this);document.getElementById('mNav').classList.remove('open')">🚚 Deliveries</button>
+      <button class="nb" onclick="pg('cans',this);document.getElementById('mNav').classList.remove('open')">🫙 Cans</button>
       <button class="nb" onclick="pg('reports',this);document.getElementById('mNav').classList.remove('open')">📋 Reports</button>
       <button class="nb" onclick="pg('staff',this);document.getElementById('mNav').classList.remove('open')">👤 Staff</button>
       <button class="nb" onclick="pg('settings',this);document.getElementById('mNav').classList.remove('open')">⚙️ Settings</button>
@@ -634,6 +636,11 @@ tbody tr{transition:background .12s;}
       <div class="sc b"><div class="sei">🥛</div><div class="sv" id="s4">—</div><div class="sl">Litres Today</div></div>
       <div class="sc y"><div class="sei">☀️</div><div class="sv" id="s5">—</div><div class="sl">Morning</div></div>
       <div class="sc p"><div class="sei">🌙</div><div class="sv" id="s6">—</div><div class="sl">Evening</div></div>
+    </div>
+    <div class="sgrid" style="grid-template-columns:repeat(3,1fr)">
+      <div class="sc b"><div class="sei">📤</div><div class="sv" id="c1">—</div><div class="sl">Cans Given Today</div><div class="ssub" id="c1sub"></div></div>
+      <div class="sc"><div class="sei">📥</div><div class="sv" id="c2">—</div><div class="sl">Cans Returned Today</div><div class="ssub" id="c2sub"></div></div>
+      <div class="sc y"><div class="sei">🫙</div><div class="sv" id="c3">—</div><div class="sl">Cans With Customers</div><div class="ssub"><a href="#" onclick="pg('cans',null);return false" style="color:var(--grn)">View report →</a></div></div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px" id="dashGrid">
       <div class="card">
@@ -705,6 +712,34 @@ tbody tr{transition:background .12s;}
     <div id="delSummary"></div>
     <div id="delList">
       <div class="empty"><div class="ei">🚚</div><p>Set filters above and click Apply Filter<br>or leave empty to load all deliveries</p></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ CANS ═══════════════ -->
+  <div class="page" id="pgCans">
+    <div class="sh"><h2>🫙 Can Tracking</h2><span class="pgPill">Given · Returned · Pending</span></div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="frow">
+        <input class="inp" type="date" id="cF">
+        <input class="inp" type="date" id="cT">
+        <select class="sel" id="cShift">
+          <option value="">All Shifts</option>
+          <option value="morning">☀️ Morning</option>
+          <option value="evening">🌙 Evening</option>
+        </select>
+        <input class="inp" id="cCust" placeholder="Customer name or ID" style="flex:1;min-width:140px" autocomplete="off">
+        <button class="btn bacc bsm" onclick="loadCans()">🔍 Apply</button>
+        <button class="btn bsm bgrn" onclick="exportCans()">📊 CSV</button>
+      </div>
+    </div>
+    <div id="cansSumm"></div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="cHd"><h3>⏳ Customers Holding Cans <span style="font-size:.68rem;color:var(--txt3);font-weight:500">(given − returned, all time)</span></h3></div>
+      <div id="cansHeldList"><div style="display:flex;align-items:center;justify-content:center;padding:32px"><div class="spin"></div></div></div>
+    </div>
+    <div class="card">
+      <div class="cHd"><h3>📋 Detailed Can Log</h3></div>
+      <div id="cansLog"></div>
     </div>
   </div>
 
@@ -990,6 +1025,7 @@ function pg(name,btn){
   if(name==='dashboard')loadDash();
   else if(name==='customers')loadCusts();
   else if(name==='deliveries')loadDels();
+  else if(name==='cans')loadCans();
   else if(name==='staff')loadStaff();
   else if(name==='settings')loadSett();
 }
@@ -1261,6 +1297,11 @@ async function loadDash(){
     document.getElementById('s4').textContent=((st.totalMilk||0)).toFixed(2).replace(/\.?0+$/,'')+'L';
     document.getElementById('s5').textContent=st.morningCount||0;
     document.getElementById('s6').textContent=st.eveningCount||0;
+    document.getElementById('c1').textContent=st.cansGiven||0;
+    document.getElementById('c1sub').textContent='☀️ '+(st.cansGivenM||0)+' / 🌙 '+(st.cansGivenE||0);
+    document.getElementById('c2').textContent=st.cansReturned||0;
+    document.getElementById('c2sub').textContent='☀️ '+(st.cansRetM||0)+' / 🌙 '+(st.cansRetE||0);
+    document.getElementById('c3').textContent=st.cansOut||0;
 
     /* ── FIX: Use direct Firestore query for today's deliveries ── */
     var dels=[];
@@ -1289,6 +1330,7 @@ async function loadDash(){
           '</div>'+
           '<div style="display:flex;align-items:center;gap:6px">'+
             '<span class="'+(shift==='morning'?'shift-m':'shift-e')+'">'+(shift==='morning'?'☀️ AM':'🌙 PM')+'</span>'+
+            (d.canGiven?'<span class="badge b" title="Can given">🫙↑</span>':'')+(d.canReturned?'<span class="badge p" title="Can returned">🫙↓</span>':'')+
             '<span class="badge g">'+qty+'L</span>'+
           '</div>'+
         '</div>';
@@ -1662,6 +1704,7 @@ async function loadDels(){
           '<th class="col-hide-mob">Staff</th>'+
           '<th class="col-hide-mob">Status</th>'+
           '<th class="col-hide-mob">Mode</th>'+
+          '<th>Can</th>'+
         '</tr></thead>'+
         '<tbody>'+dels.map(function(d){
           var shift=d.shift||'morning';
@@ -1683,6 +1726,7 @@ async function loadDels(){
               '</span>'+
             '</td>'+
             '<td class="col-hide-mob"><span class="badge '+(d.mode==='scan'?'b':'g')+'">'+(d.mode||'manual')+'</span></td>'+
+            '<td style="white-space:nowrap">'+(d.canGiven?'<span class="badge b">↑ Given</span> ':'')+(d.canReturned?'<span class="badge p">↓ Back</span>':'')+((!d.canGiven&&!d.canReturned)?'<span style="color:var(--txt4)">—</span>':'')+'</td>'+
           '</tr>';
         }).join('')+
         '</tbody></table></div>';
@@ -1690,6 +1734,74 @@ async function loadDels(){
     dl.innerHTML='<div class="empty"><div class="ei">⚠️</div><p>Error loading deliveries:<br>'+esc(e.message)+'</p></div>';
     toast('Error: '+e.message,'err');
   }
+}
+
+
+/* ══════════════════════════════════════
+   CAN TRACKING
+══════════════════════════════════════ */
+var CANROWS=[];
+async function loadCans(){
+  var today=new Date().toISOString().slice(0,10);
+  var fE=document.getElementById('cF'),tE=document.getElementById('cT');
+  if(!fE.value)fE.value=today;
+  if(!tE.value)tE.value=today;
+  var shift=document.getElementById('cShift').value;
+  var cq=document.getElementById('cCust').value.trim().toLowerCase();
+  if(fE.value>tE.value){toast('From date cannot be after To date','err');return;}
+  var sp='<div style="display:flex;align-items:center;justify-content:center;padding:32px"><div class="spin"></div></div>';
+  document.getElementById('cansLog').innerHTML=sp;
+  try{
+    var dels=await queryDeliveries({dateFrom:fE.value,dateTo:tE.value,shift:shift||undefined});
+    if(cq)dels=dels.filter(function(d){return(d.customerName||'').toLowerCase().includes(cq)||(d.customerId||'').toLowerCase().includes(cq);});
+    var rows=dels.filter(function(d){return d.canGiven||d.canReturned;});
+    rows.sort(function(a,b){return(b.date||'').localeCompare(a.date||'')||(b.time||'').localeCompare(a.time||'');});
+    CANROWS=rows;
+    var g=rows.filter(function(d){return d.canGiven;}),r=rows.filter(function(d){return d.canReturned;});
+    var gM=g.filter(function(d){return d.shift==='morning';}).length,rM=r.filter(function(d){return d.shift==='morning';}).length;
+    var card=function(cls,ic,v,l,sub){return'<div class="sc '+cls+'"><div class="sei">'+ic+'</div><div class="sv">'+v+'</div><div class="sl">'+l+'</div>'+(sub?'<div class="ssub">'+sub+'</div>':'')+'</div>';};
+    document.getElementById('cansSumm').innerHTML='<div class="sgrid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">'+
+      card('b','📤',g.length,'Cans Given','☀️ '+gM+' / 🌙 '+(g.length-gM))+
+      card('','📥',r.length,'Cans Returned','☀️ '+rM+' / 🌙 '+(r.length-rM))+
+      card('y','⚖️',g.length-r.length,'Net (period)','given − returned')+
+      '</div>';
+    document.getElementById('cansLog').innerHTML=rows.length?
+      '<div class="tw"><table><thead><tr><th>Date</th><th>Shift</th><th>Customer</th><th>Can Given</th><th>Can Returned</th><th class="col-hide-mob">Staff</th><th class="col-hide-mob">Time</th></tr></thead><tbody>'+
+      rows.map(function(d){
+        var sh=d.shift||'morning';
+        return'<tr><td style="white-space:nowrap">'+esc(d.date||'—')+'</td>'+
+          '<td><span class="'+(sh==='morning'?'shift-m':'shift-e')+'">'+(sh==='morning'?'☀️ AM':'🌙 PM')+'</span></td>'+
+          '<td><div style="font-weight:700">'+esc(d.customerName||'—')+'</div><div style="font-size:.68rem;color:var(--txt4)">'+esc(d.customerId||'')+'</div></td>'+
+          '<td>'+(d.canGiven?'<span class="badge b">✓ Given</span>':'<span style="color:var(--txt4)">—</span>')+'</td>'+
+          '<td>'+(d.canReturned?'<span class="badge g">✓ Returned</span>':'<span style="color:var(--txt4)">—</span>')+'</td>'+
+          '<td class="col-hide-mob">'+esc(d.staffName||'—')+'</td><td class="col-hide-mob">'+esc(d.time||'—')+'</td></tr>';
+      }).join('')+'</tbody></table></div>':
+      '<div class="empty" style="padding:24px"><div class="ei">🫙</div><p>No can activity for these filters</p></div>';
+  }catch(e){
+    document.getElementById('cansLog').innerHTML='<div class="empty"><div class="ei">⚠️</div><p>'+esc(e.message)+'</p></div>';
+  }
+  try{
+    var cs=await db.collection('customers').where('active','==',true).get();
+    var held=cs.docs.map(function(x){return Object.assign({id:x.id},x.data());}).filter(function(c){return(c.cansHeld||0)>0;});
+    if(cq)held=held.filter(function(c){return(c.name||'').toLowerCase().includes(cq)||(c.customerId||c.id||'').toLowerCase().includes(cq);});
+    held.sort(function(a,b){return(b.cansHeld||0)-(a.cansHeld||0);});
+    var tot=held.reduce(function(s,c){return s+(c.cansHeld||0);},0);
+    document.getElementById('cansHeldList').innerHTML=held.length?
+      '<div style="font-size:.78rem;font-weight:700;color:var(--txt2);margin-bottom:10px">Total cans out with customers: <span style="color:var(--grn)">'+tot+'</span></div>'+
+      '<div class="tw"><table><thead><tr><th>Customer</th><th class="col-hide-mob">Mobile</th><th>Cans Held</th></tr></thead><tbody>'+
+      held.map(function(c){return'<tr><td><div style="font-weight:700">'+esc(c.name||'—')+'</div><div style="font-size:.68rem;color:var(--txt4)">'+esc(c.customerId||c.id)+'</div></td><td class="col-hide-mob">'+esc(c.mobile||'—')+'</td><td><span class="badge '+(c.cansHeld>2?'r':'y')+'">'+c.cansHeld+'</span></td></tr>';}).join('')+
+      '</tbody></table></div>':
+      '<div class="empty" style="padding:24px"><div class="ei">✅</div><p>No pending cans — everything returned</p></div>';
+  }catch(e){document.getElementById('cansHeldList').innerHTML='<div class="empty"><p>'+esc(e.message)+'</p></div>';}
+}
+function exportCans(){
+  if(!CANROWS.length){toast('Click Apply first — nothing to export','err');return;}
+  var csv='Date,Shift,Customer ID,Customer,Can Given,Can Returned,Staff,Time\n'+CANROWS.map(function(d){
+    return[d.date,d.shift,d.customerId,d.customerName,d.canGiven?'Yes':'No',d.canReturned?'Yes':'No',d.staffName,d.time].map(function(v){return'"'+esc2(v==null?'':v)+'"';}).join(',');
+  }).join('\n');
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='can_report_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
 }
 
 function clearDelFilter(){
