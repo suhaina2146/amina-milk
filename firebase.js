@@ -1,7 +1,7 @@
 // ============================================================
-// AMINA MILK – firebase.js  v3.1 (GREEN THEME + FIXED ID CARD)
+// AMINA MILK – firebase.js  v3.2 (NEW FIREBASE PROJECT + CAN TRACKING)
 // ============================================================
-var FIREBASE_CONFIG={apiKey:"AIzaSyCjHkVkZb2RUjPG-dFi_Q1hYVDhY8OtKw8",authDomain:"educational-notification.firebaseapp.com",projectId:"educational-notification",storageBucket:"educational-notification.firebasestorage.app",messagingSenderId:"811687039959",appId:"1:811687039959:web:5227b6a5f234bf632c7192"};
+var FIREBASE_CONFIG={apiKey:"AIzaSyA32uMQ6xQ5vM56lYgRMRx5EBPHQOGAJ6s",authDomain:"amina-milk.firebaseapp.com",projectId:"amina-milk",storageBucket:"amina-milk.firebasestorage.app",messagingSenderId:"282896961963",appId:"1:282896961963:web:68450d082aa9460e62c2ee"};
 var AM_TOKEN="AMINA_MILK_SECURE_v1_2025",AM_PREFIX="AMINAMILK://";
 var auth,db,storage;
 (function(){
@@ -125,7 +125,13 @@ async function submitDelivery(d){
   d.date=ds;
   d.time=new Date().toLocaleTimeString("en-IN");
   if(!d.shift)d.shift="morning";
+  d.canGiven=!!d.canGiven;d.canReturned=!!d.canReturned;
   var ref=await db.collection("deliveries").add(d);
+  var canNet=(d.canGiven?1:0)-(d.canReturned?1:0);
+  if(d.customerId&&(d.canGiven||d.canReturned)){
+    db.collection("customers").doc(d.customerId).update({cansHeld:firebase.firestore.FieldValue.increment(canNet)}).catch(function(e){console.warn("cansHeld:",e.message);});
+    CACHE.del("customers");
+  }
   db.collection("meta").doc("stats").update({
     totalDeliveries:firebase.firestore.FieldValue.increment(1),
     totalMilkLitres:firebase.firestore.FieldValue.increment(d.deliveredQty||0),
@@ -286,11 +292,18 @@ async function getStats(){
       extraMilk:dels.reduce(function(s,d){return s+(d.extraQty||0);},0),
       totalCustomers:cSnap.size,
       morningCount:dels.filter(function(d){return d.shift==="morning";}).length,
-      eveningCount:dels.filter(function(d){return d.shift==="evening";}).length
+      eveningCount:dels.filter(function(d){return d.shift==="evening";}).length,
+      cansGiven:dels.filter(function(d){return d.canGiven;}).length,
+      cansReturned:dels.filter(function(d){return d.canReturned;}).length,
+      cansGivenM:dels.filter(function(d){return d.canGiven&&d.shift==="morning";}).length,
+      cansGivenE:dels.filter(function(d){return d.canGiven&&d.shift==="evening";}).length,
+      cansRetM:dels.filter(function(d){return d.canReturned&&d.shift==="morning";}).length,
+      cansRetE:dels.filter(function(d){return d.canReturned&&d.shift==="evening";}).length,
+      cansOut:cSnap.docs.reduce(function(s,c){return s+Math.max(0,c.data().cansHeld||0);},0)
     };
   }catch(e){
     console.error("getStats:",e);
-    return{todayServed:0,todayDeliveries:0,totalPending:0,totalMilk:0,extraMilk:0,totalCustomers:0,morningCount:0,eveningCount:0};
+    return{todayServed:0,todayDeliveries:0,totalPending:0,totalMilk:0,extraMilk:0,totalCustomers:0,morningCount:0,eveningCount:0,cansGiven:0,cansReturned:0,cansGivenM:0,cansGivenE:0,cansRetM:0,cansRetE:0,cansOut:0};
   }
 }
 
