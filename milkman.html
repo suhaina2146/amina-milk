@@ -339,6 +339,19 @@ mark{background:rgba(22,163,74,.15);color:var(--acc);border-radius:3px;padding:0
 .hsum-lbl{font-size:.6rem;color:var(--tx2);margin-top:2px;}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
 input[type=number]{-moz-appearance:textfield;}
+
+/* ── CAN TRACKING ── */
+.can-box{background:var(--bg3);border:1.5px solid var(--bd2);border-radius:13px;padding:11px 13px;margin:12px 0}
+.can-head{display:flex;justify-content:space-between;align-items:center;font-size:.62rem;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+.can-held{background:var(--ambl);color:var(--amb);padding:2px 8px;border-radius:20px;font-size:.62rem;font-weight:800}
+.can-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;cursor:pointer;user-select:none}
+.can-row+.can-row{border-top:1px solid var(--bd2)}
+.can-lbl{font-size:.8rem;font-weight:700;color:var(--txt);line-height:1.3}
+.can-lbl small{display:block;font-size:.66rem;font-weight:600;color:var(--tx3)}
+.can-sw{width:46px;height:26px;border-radius:13px;background:var(--tx4);position:relative;flex-shrink:0;transition:background .2s}
+.can-sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .2s}
+.can-row.on .can-sw{background:var(--acc)}
+.can-row.on .can-sw::after{transform:translateX(20px)}
 </style>
 </head>
 <body>
@@ -408,6 +421,7 @@ input[type=number]{-moz-appearance:textfield;}
           </div>
           <input class="custinp" id="custInp" type="number" min="0.1" step="0.25" placeholder="Enter litres…" oninput="setCustomQty(this.value)">
           <div class="selqty-display" id="selQty">1.0 L</div>
+          <div id="canBoxM"></div>
           <div class="act-row">
             <button class="btn-outline" onclick="viewHistory()">📋 History</button>
             <button class="btn-outline" onclick="viewQR()">📱 QR Card</button>
@@ -778,6 +792,7 @@ function showCustPanel(c){
   if(shiftDone)wb.innerHTML='<div class="warn-box"><span>⚠️</span><div>Already delivered this <strong>'+(currentShift==='morning'?'morning':'evening')+'</strong> shift. Submitting again will add as an <strong>extra delivery</strong>.</div></div>';
   else if(currentShift==='morning'&&eD)wb.innerHTML='<div class="info-box"><span>ℹ️</span><div>Evening delivery already done today. Adding morning delivery.</div></div>';
   else if(currentShift==='evening'&&mD)wb.innerHTML='<div class="info-box"><span>ℹ️</span><div>Morning delivery done. Adding evening delivery now.</div></div>';
+  document.getElementById('canBoxM').innerHTML=canBoxHtml('cm',cid,c.cansHeld);refreshCanHeld('cm',cid);
   var presets=[.25,.5,1,1.5,2],pi=presets.indexOf(dq);
   var btns=document.querySelectorAll('#qpresets .qbtn');
   btns.forEach(function(b){b.classList.remove('active');});
@@ -899,7 +914,8 @@ async function doSubmit(){
       milkType:activeCust.milkType||'',shift:currentShift,mode:'manual',status:'delivered',
       date:new Date().toISOString().slice(0,10)
     };
-    await submitDelivery(d);
+    var cf=canFlags('cm');d.canReturned=cf.canReturned;d.canGiven=cf.canGiven;
+    await submitDelivery(d);applyCanLocal(activeCust,cf);
     if(currentShift==='morning')todayMorningIds.add(cid);else todayEveningIds.add(cid);
     toast(fmtQ(selQtyVal)+' '+(currentShift==='morning'?'morning ☀️':'evening 🌙')+' → '+activeCust.name+' ✓');
     btn.innerHTML='✅ Done!';
@@ -1149,9 +1165,11 @@ function showScanResult(cust){
     '<div class="qpresets" id="sqPresets">'+presetsHtml+'</div>'+
     '<input class="custinp" id="sqCustom" type="number" min="0.1" step="0.25" placeholder="Enter litres…" oninput="_scanQty=parseFloat(this.value)||0;document.getElementById(\'sqDisp\').textContent=_scanQty>0?fmtQ(_scanQty):\'—\'">'+
     '<div class="selqty-display" id="sqDisp">'+fmtQ(dq)+'</div>'+
+    canBoxHtml('sq',cid,cust.cansHeld)+
     '<button class="sbtn '+(shiftDone?'submit-extra':'submit-new')+'" id="sqBtn" onclick="submitScanDel(\''+esc(cid)+'\',\''+esc(cust.name)+'\')">'+
     (shiftDone?'⚡ Add Extra':'✓ Submit')+' '+(currentShift==='morning'?'☀️ Morning':'🌙 Evening')+' Delivery</button></div>'+
     '<button class="scan-another-btn" onclick="resumeScanning()">📷 Scan Another Customer</button></div>';
+  refreshCanHeld('sq',cid);
   var sb=document.getElementById('scanBottom');if(sb)sb.scrollTop=0;
 }
 function setSQ(v,btn){
@@ -1186,12 +1204,36 @@ async function submitScanDel(cid,custName){
       milkType:c.milkType||'',shift:currentShift,mode:'scan',status:'delivered',
       date:new Date().toISOString().slice(0,10)
     };
-    await submitDelivery(d);
+    var cf=canFlags('sq');d.canReturned=cf.canReturned;d.canGiven=cf.canGiven;
+    await submitDelivery(d);applyCanLocal(c,cf);
     if(currentShift==='morning')todayMorningIds.add(cid);else todayEveningIds.add(cid);
     toast(fmtQ(_scanQty)+' → '+custName+' ('+(currentShift==='morning'?'☀️':'🌙')+') ✓');
     btn.innerHTML='✅ Submitted!';refreshHomeStats();
     setTimeout(function(){resumeScanning();},800);
   }catch(e){toast('Error: '+e.message,'err');btn.innerHTML=origHtml;btn.disabled=false;}
+}
+
+
+// ── CAN TRACKING ──
+function canBoxHtml(p,cid,held){
+  var sh=currentShift==='morning'?'☀️ Morning':'🌙 Evening';
+  return '<div class="can-box"><div class="can-head"><span>🫙 Cans · '+sh+' shift</span><span class="can-held" id="'+p+'Held">With customer: '+(parseInt(held)||0)+'</span></div>'+
+    '<div class="can-row" id="'+p+'Ret" onclick="this.classList.toggle(\'on\')"><div class="can-lbl">Previous can received back<small>Customer returned the can given earlier</small></div><div class="can-sw"></div></div>'+
+    '<div class="can-row" id="'+p+'Give" onclick="this.classList.toggle(\'on\')"><div class="can-lbl">Can given for this shift<small>Milk handed over in our can</small></div><div class="can-sw"></div></div></div>';
+}
+function canFlags(p){
+  return{canReturned:document.getElementById(p+'Ret').classList.contains('on'),canGiven:document.getElementById(p+'Give').classList.contains('on')};
+}
+async function refreshCanHeld(p,cid){
+  try{
+    var s=await db.collection('customers').doc(cid).get();
+    var el=document.getElementById(p+'Held');
+    if(s.exists&&el)el.textContent='With customer: '+(parseInt(s.data().cansHeld)||0);
+  }catch(e){}
+}
+function applyCanLocal(c,f){
+  if(!c)return;
+  c.cansHeld=(parseInt(c.cansHeld)||0)+(f.canGiven?1:0)-(f.canReturned?1:0);
 }
 
 // ── HISTORY PAGE ──
@@ -1223,7 +1265,7 @@ async function loadMyHistory(){
         var sh=d.shift||'morning';
         return'<div class="hi">'+
           '<div class="hr"><span class="hdt">'+d.date+'</span><span class="hqty">'+(d.deliveredQty||0)+'L</span></div>'+
-          '<div class="hsb"><span class="shift-dot '+sh+'"></span>'+(sh==='morning'?'Morning':'Evening')+' • '+(d.customerName||d.customerId)+' • '+(d.time||'')+'</div></div>';
+          '<div class="hsb"><span class="shift-dot '+sh+'"></span>'+(sh==='morning'?'Morning':'Evening')+' • '+(d.customerName||d.customerId)+' • '+(d.time||'')+(d.canGiven?' • 🫙 given':'')+(d.canReturned?' • ↩️ returned':'')+'</div></div>';
       }).join('');
   }catch(e){
     el.innerHTML='<div class="empty"><div class="ei">⚠️</div><p>Error: '+esc(e.message)+'</p></div>';
