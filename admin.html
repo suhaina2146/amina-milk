@@ -642,6 +642,19 @@ tbody tr{transition:background .12s;}
       <div class="sc"><div class="sei">📥</div><div class="sv" id="c2">—</div><div class="sl">Cans Returned Today</div><div class="ssub" id="c2sub"></div></div>
       <div class="sc y"><div class="sei">🫙</div><div class="sv" id="c3">—</div><div class="sl">Cans With Customers</div><div class="ssub"><a href="#" onclick="pg('cans',null);return false" style="color:var(--grn)">View report →</a></div></div>
     </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="cHd">
+        <h3>🫙 Cans Not Returned <span style="font-size:.68rem;color:var(--txt3);font-weight:500">(due report)</span></h3>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn bsm bacc" onclick="exportCanRows('pdf',DASHCANS,'Cans Not Returned')">📄 PDF</button>
+          <button class="btn bsm bblu" onclick="exportCanRows('excel',DASHCANS,'Cans Not Returned')">📗 Excel</button>
+          <button class="btn bsm bgrn" onclick="exportCanRows('csv',DASHCANS,'Cans Not Returned')">📊 CSV</button>
+          <button class="btn bsm bgh" onclick="exportCanRows('print',DASHCANS,'Cans Not Returned')">🖨 Print</button>
+          <button class="btn bsm bgh" onclick="pg('cans',null)">Full report →</button>
+        </div>
+      </div>
+      <div id="dashCans"><div style="display:flex;align-items:center;justify-content:center;padding:24px"><div class="spin"></div></div></div>
+    </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px" id="dashGrid">
       <div class="card">
         <div class="cHd">
@@ -717,28 +730,35 @@ tbody tr{transition:background .12s;}
 
   <!-- ═══════════════ CANS ═══════════════ -->
   <div class="page" id="pgCans">
-    <div class="sh"><h2>🫙 Can Tracking</h2><span class="pgPill">Given · Returned · Pending</span></div>
+    <div class="sh"><h2>🫙 Can Tracking</h2><span class="pgPill">Due · Returned · Days</span></div>
     <div class="card" style="margin-bottom:16px">
       <div class="frow">
-        <input class="inp" type="date" id="cF">
-        <input class="inp" type="date" id="cT">
-        <select class="sel" id="cShift">
-          <option value="">All Shifts</option>
-          <option value="morning">☀️ Morning</option>
-          <option value="evening">🌙 Evening</option>
+        <select class="sel" id="cStatus">
+          <option value="pending">⏳ Pending (not returned)</option>
+          <option value="">All cans</option>
+          <option value="returned">✅ Returned</option>
         </select>
+        <select class="sel" id="cShift"><option value="">Given: any shift</option><option value="morning">☀️ Morning</option><option value="evening">🌙 Evening</option></select>
+        <input class="inp" type="date" id="cF" title="Given from">
+        <input class="inp" type="date" id="cT" title="Given to">
         <input class="inp" id="cCust" placeholder="Customer name or ID" style="flex:1;min-width:140px" autocomplete="off">
         <button class="btn bacc bsm" onclick="loadCans()">🔍 Apply</button>
-        <button class="btn bsm bgrn" onclick="exportCans()">📊 CSV</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center">
+        <span style="font-size:.7rem;color:var(--txt3);font-weight:700">Save report:</span>
+        <button class="btn bsm bacc" onclick="exportCanRows('pdf',CANVIEW,'Can Report')">📄 PDF</button>
+        <button class="btn bsm bblu" onclick="exportCanRows('excel',CANVIEW,'Can Report')">📗 Excel</button>
+        <button class="btn bsm bgrn" onclick="exportCanRows('csv',CANVIEW,'Can Report')">📊 CSV</button>
+        <button class="btn bsm bgh" onclick="exportCanRows('print',CANVIEW,'Can Report')">🖨 Print</button>
       </div>
     </div>
     <div id="cansSumm"></div>
     <div class="card" style="margin-bottom:16px">
-      <div class="cHd"><h3>⏳ Customers Holding Cans <span style="font-size:.68rem;color:var(--txt3);font-weight:500">(given − returned, all time)</span></h3></div>
-      <div id="cansHeldList"><div style="display:flex;align-items:center;justify-content:center;padding:32px"><div class="spin"></div></div></div>
+      <div class="cHd"><h3>👥 Customers With Pending Cans</h3></div>
+      <div id="cansHeldList"></div>
     </div>
     <div class="card">
-      <div class="cHd"><h3>📋 Detailed Can Log</h3></div>
+      <div class="cHd"><h3>📋 Can Ledger <span style="font-size:.68rem;color:var(--txt3);font-weight:500">(one row per can given)</span></h3></div>
       <div id="cansLog"></div>
     </div>
   </div>
@@ -1302,6 +1322,7 @@ async function loadDash(){
     document.getElementById('c2').textContent=st.cansReturned||0;
     document.getElementById('c2sub').textContent='☀️ '+(st.cansRetM||0)+' / 🌙 '+(st.cansRetE||0);
     document.getElementById('c3').textContent=st.cansOut||0;
+    loadDashCans();
 
     /* ── FIX: Use direct Firestore query for today's deliveries ── */
     var dels=[];
@@ -1738,70 +1759,149 @@ async function loadDels(){
 
 
 /* ══════════════════════════════════════
-   CAN TRACKING
+   CAN TRACKING — ledger: each can given = 1 record, pending until returned
 ══════════════════════════════════════ */
-var CANROWS=[];
-async function loadCans(){
-  var today=new Date().toISOString().slice(0,10);
-  var fE=document.getElementById('cF'),tE=document.getElementById('cT');
-  if(!fE.value)fE.value=today;
-  if(!tE.value)tE.value=today;
-  var shift=document.getElementById('cShift').value;
-  var cq=document.getElementById('cCust').value.trim().toLowerCase();
-  if(fE.value>tE.value){toast('From date cannot be after To date','err');return;}
-  var sp='<div style="display:flex;align-items:center;justify-content:center;padding:32px"><div class="spin"></div></div>';
-  document.getElementById('cansLog').innerHTML=sp;
+var CANVIEW=[],DASHCANS=[];
+var CAN_HEAD=['Customer ID','Customer','Given Date','Given Shift','Status','Returned Date','Returned Shift','Days','Given By','Returned By'];
+function todayStr(){return new Date().toISOString().slice(0,10);}
+function dDiff(a,b){return Math.round((Date.parse(b)-Date.parse(a))/864e5);}
+function shLbl(s){return s==='evening'?'Evening':'Morning';}
+function canRowsFor(list){
+  var t=todayStr();
+  return list.map(function(c){
+    var ret=c.status==='returned';
+    return{id:c.id,cid:c.customerId||'',name:c.customerName||'',gDate:c.givenDate||'',gShift:c.givenShift||'morning',
+      status:ret?'Returned':'Pending',rDate:ret?(c.returnedDate||''):'',rShift:ret?(c.returnedShift||'morning'):'',
+      days:ret?dDiff(c.givenDate,c.returnedDate||c.givenDate):dDiff(c.givenDate,t),
+      gBy:c.givenByName||'',rBy:ret?(c.returnedByName||''):''};
+  });
+}
+function daysTxt(r){
+  if(r.status==='Pending')return r.days<=0?'Given today':r.days+' day'+(r.days===1?'':'s')+' pending';
+  return r.days<=0?'Returned same day':'Returned after '+r.days+' day'+(r.days===1?'':'s');
+}
+function canMatrix(rows){
+  return rows.map(function(r){return[r.cid,r.name,r.gDate,shLbl(r.gShift),r.status,r.rDate||'—',r.rDate?shLbl(r.rShift):'—',daysTxt(r),r.gBy||'—',r.rBy||'—'];});
+}
+function exportCanRows(fmt,rows,title){
+  if(!rows||!rows.length){toast('Nothing to export','err');return;}
+  var m=canMatrix(rows),fn='cans_'+title.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+todayStr();
+  var pend=rows.filter(function(r){return r.status==='Pending';}).length;
+  if(fmt==='csv'){
+    var csv=[CAN_HEAD].concat(m).map(function(r){return r.map(function(v){return'"'+esc2(v)+'"';}).join(',');}).join('\n');
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=fn+'.csv';a.click();
+  }else if(fmt==='excel'){
+    if(!window.XLSX){toast('Excel library not loaded','err');return;}
+    var ws=XLSX.utils.aoa_to_sheet([CAN_HEAD].concat(m));
+    ws['!cols']=[{wch:14},{wch:22},{wch:12},{wch:11},{wch:10},{wch:13},{wch:13},{wch:24},{wch:16},{wch:16}];
+    var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Cans');XLSX.writeFile(wb,fn+'.xlsx');
+  }else if(fmt==='pdf'){
+    var J=window.jspdf&&window.jspdf.jsPDF;if(!J){toast('PDF library not loaded','err');return;}
+    var doc=new J({orientation:'landscape',unit:'mm',format:'a4'});
+    var xs=[10,34,70,92,112,134,156,178,222,252],mx=[12,22,12,10,10,12,10,26,24,20];
+    var head=function(){
+      doc.setFontSize(14);doc.setFont(undefined,'bold');doc.text('AMINA MILK — '+title,10,14);
+      doc.setFontSize(9);doc.setFont(undefined,'normal');
+      doc.text('Generated: '+new Date().toLocaleString('en-IN')+'   |   Pending: '+pend+'   Returned: '+(rows.length-pend),10,20);
+      doc.setFontSize(8);doc.setFont(undefined,'bold');CAN_HEAD.forEach(function(h,i){doc.text(h,xs[i],28);});
+      doc.setFont(undefined,'normal');doc.line(10,30,287,30);
+    };
+    head();var y=36;
+    m.forEach(function(r){
+      if(y>194){doc.addPage();head();y=36;}
+      r.forEach(function(v,i){v=String(v);doc.text(v.length>mx[i]?v.slice(0,mx[i]-1)+'…':v,xs[i],y);});
+      y+=6;
+    });
+    doc.save(fn+'.pdf');
+  }else if(fmt==='print'){
+    var h='<html><head><title>'+esc(title)+'</title><style>body{font-family:Arial,sans-serif;padding:18px}h2{margin:0 0 4px}table{border-collapse:collapse;width:100%;font-size:12px;margin-top:10px}th,td{border:1px solid #999;padding:5px 7px;text-align:left}th{background:#e6f5ec}</style></head><body><h2>AMINA MILK — '+esc(title)+'</h2><div style="font-size:12px">Generated: '+esc(new Date().toLocaleString('en-IN'))+' &nbsp;|&nbsp; Pending: '+pend+' &nbsp; Returned: '+(rows.length-pend)+'</div><table><thead><tr>'+
+      CAN_HEAD.map(function(x){return'<th>'+x+'</th>';}).join('')+'</tr></thead><tbody>'+
+      m.map(function(r){return'<tr>'+r.map(function(v){return'<td>'+esc(v)+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></body></html>';
+    var w=window.open('','_blank');if(!w){toast('Allow pop-ups to print','err');return;}
+    w.document.write(h);w.document.close();w.focus();setTimeout(function(){w.print();},300);
+  }
+}
+function pendingByCustomer(rows){
+  var g={};
+  rows.filter(function(r){return r.status==='Pending';}).forEach(function(r){
+    var k=r.cid||r.name;
+    if(!g[k])g[k]={cid:r.cid,name:r.name,n:0,oldest:r.gDate,days:r.days};
+    g[k].n++;if(r.gDate<g[k].oldest){g[k].oldest=r.gDate;g[k].days=r.days;}
+  });
+  return Object.values(g).sort(function(a,b){return b.days-a.days||b.n-a.n;});
+}
+function pendTable(list){
+  return'<div class="tw"><table><thead><tr><th>Customer</th><th>Pending</th><th>Oldest Due</th><th>Overdue</th></tr></thead><tbody>'+
+    list.map(function(c){return'<tr><td><div style="font-weight:700">'+esc(c.name||'—')+'</div><div style="font-size:.68rem;color:var(--txt4)">'+esc(c.cid)+'</div></td>'+
+      '<td><span class="badge '+(c.n>2?'r':'y')+'">'+c.n+'</span></td><td style="white-space:nowrap">'+esc(c.oldest)+'</td>'+
+      '<td><span class="badge '+(c.days>=2?'r':'y')+'">'+(c.days<=0?'Today':c.days+' day'+(c.days===1?'':'s'))+'</span></td></tr>';}).join('')+'</tbody></table></div>';
+}
+async function loadDashCans(){
+  var el=document.getElementById('dashCans');if(!el)return;
   try{
-    var dels=await queryDeliveries({dateFrom:fE.value,dateTo:tE.value,shift:shift||undefined});
-    if(cq)dels=dels.filter(function(d){return(d.customerName||'').toLowerCase().includes(cq)||(d.customerId||'').toLowerCase().includes(cq);});
-    var rows=dels.filter(function(d){return d.canGiven||d.canReturned;});
-    rows.sort(function(a,b){return(b.date||'').localeCompare(a.date||'')||(b.time||'').localeCompare(a.time||'');});
-    CANROWS=rows;
-    var g=rows.filter(function(d){return d.canGiven;}),r=rows.filter(function(d){return d.canReturned;});
-    var gM=g.filter(function(d){return d.shift==='morning';}).length,rM=r.filter(function(d){return d.shift==='morning';}).length;
+    var all=await getCans({status:'pending'});
+    DASHCANS=canRowsFor(all).sort(function(a,b){return a.gDate.localeCompare(b.gDate);});
+    document.getElementById('c3').textContent=DASHCANS.length;
+    var g=pendingByCustomer(DASHCANS);
+    el.innerHTML=g.length?
+      '<div style="font-size:.78rem;font-weight:700;color:var(--txt2);margin-bottom:10px">'+DASHCANS.length+' can'+(DASHCANS.length===1?'':'s')+' pending with '+g.length+' customer'+(g.length===1?'':'s')+(g.length>8?' (showing 8 oldest)':'')+'</div>'+pendTable(g.slice(0,8)):
+      '<div class="empty" style="padding:20px"><div class="ei">✅</div><p>All cans returned — nothing due</p></div>';
+  }catch(e){el.innerHTML='<div class="empty" style="padding:20px"><p>'+esc(e.message)+'</p></div>';}
+}
+async function loadCans(){
+  var st=document.getElementById('cStatus').value,sh=document.getElementById('cShift').value;
+  var ff=document.getElementById('cF').value,ft=document.getElementById('cT').value;
+  var cq=document.getElementById('cCust').value.trim().toLowerCase();
+  if(ff&&ft&&ff>ft){toast('From date cannot be after To date','err');return;}
+  document.getElementById('cansLog').innerHTML='<div style="display:flex;justify-content:center;padding:32px"><div class="spin"></div></div>';
+  try{
+    var list=await getCans({status:st||undefined,shift:sh||undefined,dateFrom:ff||undefined,dateTo:ft||undefined});
+    var rows=canRowsFor(list);
+    if(cq)rows=rows.filter(function(r){return r.name.toLowerCase().includes(cq)||r.cid.toLowerCase().includes(cq);});
+    rows.sort(function(a,b){
+      if(a.status!==b.status)return a.status==='Pending'?-1:1;
+      return a.status==='Pending'?a.gDate.localeCompare(b.gDate):b.gDate.localeCompare(a.gDate);
+    });
+    CANVIEW=rows;
+    var pend=rows.filter(function(r){return r.status==='Pending';}),ret=rows.filter(function(r){return r.status==='Returned';});
+    var oldest=pend.reduce(function(m,r){return Math.max(m,r.days);},0);
+    var avg=ret.length?(ret.reduce(function(s,r){return s+r.days;},0)/ret.length).toFixed(1):'—';
+    var late=pend.filter(function(r){return r.days>=2;}).length;
     var card=function(cls,ic,v,l,sub){return'<div class="sc '+cls+'"><div class="sei">'+ic+'</div><div class="sv">'+v+'</div><div class="sl">'+l+'</div>'+(sub?'<div class="ssub">'+sub+'</div>':'')+'</div>';};
     document.getElementById('cansSumm').innerHTML='<div class="sgrid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">'+
-      card('b','📤',g.length,'Cans Given','☀️ '+gM+' / 🌙 '+(g.length-gM))+
-      card('','📥',r.length,'Cans Returned','☀️ '+rM+' / 🌙 '+(r.length-rM))+
-      card('y','⚖️',g.length-r.length,'Net (period)','given − returned')+
-      '</div>';
+      card('r','⏳',pend.length,'Pending Cans',pendingByCustomer(rows).length+' customers')+
+      card('y','🚨',late,'Overdue 2+ days','oldest: '+oldest+' day'+(oldest===1?'':'s'))+
+      card('','✅',ret.length,'Returned','in this view')+
+      card('b','⏱️',avg,'Avg days to return','returned cans')+'</div>';
+    var g=pendingByCustomer(rows);
+    document.getElementById('cansHeldList').innerHTML=g.length?pendTable(g):'<div class="empty" style="padding:24px"><div class="ei">✅</div><p>No pending cans for these filters</p></div>';
     document.getElementById('cansLog').innerHTML=rows.length?
-      '<div class="tw"><table><thead><tr><th>Date</th><th>Shift</th><th>Customer</th><th>Can Given</th><th>Can Returned</th><th class="col-hide-mob">Staff</th><th class="col-hide-mob">Time</th></tr></thead><tbody>'+
-      rows.map(function(d){
-        var sh=d.shift||'morning';
-        return'<tr><td style="white-space:nowrap">'+esc(d.date||'—')+'</td>'+
-          '<td><span class="'+(sh==='morning'?'shift-m':'shift-e')+'">'+(sh==='morning'?'☀️ AM':'🌙 PM')+'</span></td>'+
-          '<td><div style="font-weight:700">'+esc(d.customerName||'—')+'</div><div style="font-size:.68rem;color:var(--txt4)">'+esc(d.customerId||'')+'</div></td>'+
-          '<td>'+(d.canGiven?'<span class="badge b">✓ Given</span>':'<span style="color:var(--txt4)">—</span>')+'</td>'+
-          '<td>'+(d.canReturned?'<span class="badge g">✓ Returned</span>':'<span style="color:var(--txt4)">—</span>')+'</td>'+
-          '<td class="col-hide-mob">'+esc(d.staffName||'—')+'</td><td class="col-hide-mob">'+esc(d.time||'—')+'</td></tr>';
+      '<div class="tw"><table><thead><tr><th>Customer</th><th>Given</th><th>Status</th><th>Returned</th><th>Days</th><th class="col-hide-mob">Given By</th><th class="col-hide-mob">Returned By</th><th></th></tr></thead><tbody>'+
+      rows.map(function(r){
+        var p=r.status==='Pending';
+        return'<tr><td><div style="font-weight:700">'+esc(r.name||'—')+'</div><div style="font-size:.68rem;color:var(--txt4)">'+esc(r.cid)+'</div></td>'+
+          '<td style="white-space:nowrap">'+esc(r.gDate)+' <span class="'+(r.gShift==='morning'?'shift-m':'shift-e')+'">'+(r.gShift==='morning'?'☀️':'🌙')+'</span></td>'+
+          '<td><span class="badge '+(p?(r.days>=2?'r':'y'):'g')+'">'+(p?'⏳ Pending':'✓ Returned')+'</span></td>'+
+          '<td style="white-space:nowrap">'+(p?'—':esc(r.rDate)+' <span class="'+(r.rShift==='morning'?'shift-m':'shift-e')+'">'+(r.rShift==='morning'?'☀️':'🌙')+'</span>')+'</td>'+
+          '<td style="white-space:nowrap;font-weight:700;color:'+(p&&r.days>=2?'var(--red)':'var(--txt2)')+'">'+esc(daysTxt(r))+'</td>'+
+          '<td class="col-hide-mob">'+esc(r.gBy||'—')+'</td><td class="col-hide-mob">'+esc(r.rBy||'—')+'</td>'+
+          '<td>'+(p?'<button class="btn bsm bgh" onclick="adminReturnCan(\''+esc(r.id)+'\')">✓ Mark returned</button>':'')+'</td></tr>';
       }).join('')+'</tbody></table></div>':
-      '<div class="empty" style="padding:24px"><div class="ei">🫙</div><p>No can activity for these filters</p></div>';
+      '<div class="empty" style="padding:24px"><div class="ei">🫙</div><p>No cans match these filters</p></div>';
   }catch(e){
     document.getElementById('cansLog').innerHTML='<div class="empty"><div class="ei">⚠️</div><p>'+esc(e.message)+'</p></div>';
   }
-  try{
-    var cs=await db.collection('customers').where('active','==',true).get();
-    var held=cs.docs.map(function(x){return Object.assign({id:x.id},x.data());}).filter(function(c){return(c.cansHeld||0)>0;});
-    if(cq)held=held.filter(function(c){return(c.name||'').toLowerCase().includes(cq)||(c.customerId||c.id||'').toLowerCase().includes(cq);});
-    held.sort(function(a,b){return(b.cansHeld||0)-(a.cansHeld||0);});
-    var tot=held.reduce(function(s,c){return s+(c.cansHeld||0);},0);
-    document.getElementById('cansHeldList').innerHTML=held.length?
-      '<div style="font-size:.78rem;font-weight:700;color:var(--txt2);margin-bottom:10px">Total cans out with customers: <span style="color:var(--grn)">'+tot+'</span></div>'+
-      '<div class="tw"><table><thead><tr><th>Customer</th><th class="col-hide-mob">Mobile</th><th>Cans Held</th></tr></thead><tbody>'+
-      held.map(function(c){return'<tr><td><div style="font-weight:700">'+esc(c.name||'—')+'</div><div style="font-size:.68rem;color:var(--txt4)">'+esc(c.customerId||c.id)+'</div></td><td class="col-hide-mob">'+esc(c.mobile||'—')+'</td><td><span class="badge '+(c.cansHeld>2?'r':'y')+'">'+c.cansHeld+'</span></td></tr>';}).join('')+
-      '</tbody></table></div>':
-      '<div class="empty" style="padding:24px"><div class="ei">✅</div><p>No pending cans — everything returned</p></div>';
-  }catch(e){document.getElementById('cansHeldList').innerHTML='<div class="empty"><p>'+esc(e.message)+'</p></div>';}
 }
-function exportCans(){
-  if(!CANROWS.length){toast('Click Apply first — nothing to export','err');return;}
-  var csv='Date,Shift,Customer ID,Customer,Can Given,Can Returned,Staff,Time\n'+CANROWS.map(function(d){
-    return[d.date,d.shift,d.customerId,d.customerName,d.canGiven?'Yes':'No',d.canReturned?'Yes':'No',d.staffName,d.time].map(function(v){return'"'+esc2(v==null?'':v)+'"';}).join(',');
-  }).join('\n');
-  var a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
-  a.download='can_report_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
+async function adminReturnCan(id){
+  var row=CANVIEW.find(function(r){return r.id===id;});
+  if(!row||!confirm('Mark this can as returned today?'))return;
+  try{
+    var u=auth.currentUser,b=db.batch(),SV=firebase.firestore.FieldValue.serverTimestamp();
+    b.update(db.collection('cans').doc(id),{status:'returned',returnedDate:todayStr(),returnedShift:new Date().getHours()>=14?'evening':'morning',returnedBy:u?u.uid:'',returnedByName:'Admin',returnedAt:SV});
+    if(row.cid)b.update(db.collection('customers').doc(row.cid),{cansHeld:firebase.firestore.FieldValue.increment(-1)});
+    await b.commit();CACHE.del('customers');
+    toast('Can marked as returned ✓');loadCans();
+  }catch(e){toast('Error: '+e.message,'err');}
 }
 
 function clearDelFilter(){
