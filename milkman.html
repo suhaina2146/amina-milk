@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
-<title>AMINA MILKk – Milkman</title>
+<title>AMINA MILK – Milkman</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -353,11 +353,25 @@ input[type=number]{-moz-appearance:textfield;}
 .can-sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .2s}
 .can-row.on .can-sw{background:var(--acc)}
 .can-row.on .can-sw::after{transform:translateX(20px)}
+.can-held.ok{background:var(--acl);color:var(--acc)}
+.due-wrap{margin-bottom:6px}
+.due-load{font-size:.72rem;color:var(--tx3);padding:8px 0}
+.due-ok{font-size:.76rem;font-weight:700;color:var(--acc);padding:8px 0}
+.due-alert{background:var(--redl);color:var(--red);border:1.5px solid rgba(220,38,38,.3);border-radius:10px;padding:9px 11px;font-size:.78rem;font-weight:800;margin:6px 0 8px}
+.due-sub{font-size:.66rem;font-weight:700;color:var(--tx3);margin-bottom:6px}
+.due-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 11px;border-radius:10px;border:1.5px solid rgba(220,38,38,.28);background:#fff;margin-bottom:6px;cursor:pointer;user-select:none}
+.due-row b{display:block;font-size:.8rem;color:var(--txt)}
+.due-row small{display:block;font-size:.66rem;font-weight:700;color:var(--red);margin-top:1px}
+.due-chk{font-size:.68rem;font-weight:800;padding:6px 10px;border-radius:20px;background:var(--bg3);color:var(--tx3);white-space:nowrap}
+.due-row.on{border-color:var(--acc);background:var(--acl)}
+.due-row.on small{color:var(--acc)}
+.due-row.on .due-chk{background:var(--acc);color:#fff}
+.due-all{width:100%;padding:8px;border-radius:9px;border:1.5px dashed var(--acc);background:transparent;color:var(--acc);font-size:.72rem;font-weight:700;font-family:var(--ff-body);cursor:pointer;margin-bottom:4px}
 </style>
 </head>
 <body>
 <div id="guard">
-  <div class="g-logo">🥛lllll</div>
+  <div class="g-logo">🥛</div>
   <div class="g-txt">AMINA MILK</div>
   <div class="spin"></div>
 </div>
@@ -793,7 +807,7 @@ function showCustPanel(c){
   if(shiftDone)wb.innerHTML='<div class="warn-box"><span>⚠️</span><div>Already delivered this <strong>'+(currentShift==='morning'?'morning':'evening')+'</strong> shift. Submitting again will add as an <strong>extra delivery</strong>.</div></div>';
   else if(currentShift==='morning'&&eD)wb.innerHTML='<div class="info-box"><span>ℹ️</span><div>Evening delivery already done today. Adding morning delivery.</div></div>';
   else if(currentShift==='evening'&&mD)wb.innerHTML='<div class="info-box"><span>ℹ️</span><div>Morning delivery done. Adding evening delivery now.</div></div>';
-  document.getElementById('canBoxM').innerHTML=canBoxHtml('cm',cid,c.cansHeld);refreshCanHeld('cm',cid);
+  document.getElementById('canBoxM').innerHTML=canBoxHtml('cm');loadPendingCans('cm',cid);
   var presets=[.25,.5,1,1.5,2],pi=presets.indexOf(dq);
   var btns=document.querySelectorAll('#qpresets .qbtn');
   btns.forEach(function(b){b.classList.remove('active');});
@@ -915,7 +929,7 @@ async function doSubmit(){
       milkType:activeCust.milkType||'',shift:currentShift,mode:'manual',status:'delivered',
       date:new Date().toISOString().slice(0,10)
     };
-    var cf=canFlags('cm');d.canReturned=cf.canReturned;d.canGiven=cf.canGiven;
+    var cf=canFlags('cm');d.canGiven=cf.canGiven;d.returnCanIds=cf.returnCanIds;
     await submitDelivery(d);applyCanLocal(activeCust,cf);
     if(currentShift==='morning')todayMorningIds.add(cid);else todayEveningIds.add(cid);
     toast(fmtQ(selQtyVal)+' '+(currentShift==='morning'?'morning ☀️':'evening 🌙')+' → '+activeCust.name+' ✓');
@@ -1201,11 +1215,11 @@ function showScanResult(cust){
     '<div class="qpresets" id="sqPresets">'+presetsHtml+'</div>'+
     '<input class="custinp" id="sqCustom" type="number" min="0.1" step="0.25" placeholder="Enter litres…" oninput="_scanQty=parseFloat(this.value)||0;document.getElementById(\'sqDisp\').textContent=_scanQty>0?fmtQ(_scanQty):\'—\'">'+
     '<div class="selqty-display" id="sqDisp">'+fmtQ(dq)+'</div>'+
-    canBoxHtml('sq',cid,cust.cansHeld)+
+    canBoxHtml('sq')+
     '<button class="sbtn '+(shiftDone?'submit-extra':'submit-new')+'" id="sqBtn" onclick="submitScanDel(\''+esc(cid)+'\',\''+esc(cust.name)+'\')">'+
     (shiftDone?'⚡ Add Extra':'✓ Submit')+' '+(currentShift==='morning'?'☀️ Morning':'🌙 Evening')+' Delivery</button></div>'+
     '<button class="scan-another-btn" onclick="resumeScanning()">📷 Scan Another Customer</button></div>';
-  refreshCanHeld('sq',cid);
+  loadPendingCans('sq',cid);
   var sb=document.getElementById('scanBottom');if(sb)sb.scrollTop=0;
 }
 function setSQ(v,btn){
@@ -1240,7 +1254,7 @@ async function submitScanDel(cid,custName){
       milkType:c.milkType||'',shift:currentShift,mode:'scan',status:'delivered',
       date:new Date().toISOString().slice(0,10)
     };
-    var cf=canFlags('sq');d.canReturned=cf.canReturned;d.canGiven=cf.canGiven;
+    var cf=canFlags('sq');d.canGiven=cf.canGiven;d.returnCanIds=cf.returnCanIds;
     await submitDelivery(d);applyCanLocal(c,cf);
     if(currentShift==='morning')todayMorningIds.add(cid);else todayEveningIds.add(cid);
     toast(fmtQ(_scanQty)+' → '+custName+' ('+(currentShift==='morning'?'☀️':'🌙')+') ✓');
@@ -1250,27 +1264,38 @@ async function submitScanDel(cid,custName){
 }
 
 
-// ── CAN TRACKING ──
-function canBoxHtml(p,cid,held){
+// ── CAN TRACKING (every given can stays "due" until the milkman clears it) ──
+function _dayDiff(a,b){return Math.round((Date.parse(b)-Date.parse(a))/864e5);}
+function _fmtD(s){var p=(s||'').split('-');if(p.length<3)return s||'—';return parseInt(p[2],10)+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(p[1],10)-1];}
+function canBoxHtml(p){
   var sh=currentShift==='morning'?'☀️ Morning':'🌙 Evening';
-  return '<div class="can-box"><div class="can-head"><span>🫙 Cans · '+sh+' shift</span><span class="can-held" id="'+p+'Held">With customer: '+(parseInt(held)||0)+'</span></div>'+
-    '<div class="can-row" id="'+p+'Ret" onclick="this.classList.toggle(\'on\')"><div class="can-lbl">Previous can received back<small>Customer returned the can given earlier</small></div><div class="can-sw"></div></div>'+
-    '<div class="can-row" id="'+p+'Give" onclick="this.classList.toggle(\'on\')"><div class="can-lbl">Can given for this shift<small>Milk handed over in our can</small></div><div class="can-sw"></div></div></div>';
+  return '<div class="can-box"><div class="can-head"><span>🫙 Cans · '+sh+' shift</span><span class="can-held" id="'+p+'Held">…</span></div>'+
+    '<div class="due-wrap" id="'+p+'Due"><div class="due-load">Checking pending cans…</div></div>'+
+    '<div class="can-row" id="'+p+'Give" onclick="this.classList.toggle(\'on\')"><div class="can-lbl">Give a can for this shift<small>Milk handed over in our can</small></div><div class="can-sw"></div></div></div>';
+}
+async function loadPendingCans(p,cid){
+  var box=document.getElementById(p+'Due');if(!box)return;
+  try{
+    var list=await getPendingCans(cid);
+    box=document.getElementById(p+'Due');if(!box)return;
+    var held=document.getElementById(p+'Held');
+    if(held){held.textContent=list.length?list.length+' pending':'All clear';held.className='can-held'+(list.length?'':' ok');}
+    if(!list.length){box.innerHTML='<div class="due-ok">✅ No pending cans — all returned</div>';return;}
+    var today=new Date().toISOString().slice(0,10);
+    box.innerHTML='<div class="due-alert">⚠️ '+list.length+' can'+(list.length>1?'s':'')+' NOT returned — remind the customer!</div>'+
+      '<div class="due-sub">Tap each can the customer is returning now:</div>'+
+      list.map(function(c){
+        var n=_dayDiff(c.givenDate,today);
+        return'<div class="due-row" data-id="'+esc(c.id)+'" onclick="this.classList.toggle(\'on\')"><div><b>'+_fmtD(c.givenDate)+' · '+(c.givenShift==='morning'?'☀️ Morning':'🌙 Evening')+'</b><small>Not returned · '+(n<=0?'given today':n+' day'+(n>1?'s':'')+' ago')+'</small></div><div class="due-chk">✓ Returned</div></div>';
+      }).join('')+
+      (list.length>1?'<button type="button" class="due-all" onclick="document.querySelectorAll(\'#'+p+'Due .due-row\').forEach(function(r){r.classList.add(\'on\')})">Select all as returned</button>':'');
+  }catch(e){box.innerHTML='<div class="due-load">Could not load pending cans: '+esc(e.message)+'</div>';}
 }
 function canFlags(p){
-  return{canReturned:document.getElementById(p+'Ret').classList.contains('on'),canGiven:document.getElementById(p+'Give').classList.contains('on')};
+  var ids=[].slice.call(document.querySelectorAll('#'+p+'Due .due-row.on')).map(function(r){return r.getAttribute('data-id');});
+  return{canGiven:document.getElementById(p+'Give').classList.contains('on'),returnCanIds:ids};
 }
-async function refreshCanHeld(p,cid){
-  try{
-    var s=await db.collection('customers').doc(cid).get();
-    var el=document.getElementById(p+'Held');
-    if(s.exists&&el)el.textContent='With customer: '+(parseInt(s.data().cansHeld)||0);
-  }catch(e){}
-}
-function applyCanLocal(c,f){
-  if(!c)return;
-  c.cansHeld=(parseInt(c.cansHeld)||0)+(f.canGiven?1:0)-(f.canReturned?1:0);
-}
+function applyCanLocal(c,f){if(c)c.cansHeld=Math.max(0,(parseInt(c.cansHeld)||0)+(f.canGiven?1:0)-f.returnCanIds.length);}
 
 // ── HISTORY PAGE ──
 async function loadMyHistory(){
@@ -1301,7 +1326,7 @@ async function loadMyHistory(){
         var sh=d.shift||'morning';
         return'<div class="hi">'+
           '<div class="hr"><span class="hdt">'+d.date+'</span><span class="hqty">'+(d.deliveredQty||0)+'L</span></div>'+
-          '<div class="hsb"><span class="shift-dot '+sh+'"></span>'+(sh==='morning'?'Morning':'Evening')+' • '+(d.customerName||d.customerId)+' • '+(d.time||'')+(d.canGiven?' • 🫙 given':'')+(d.canReturned?' • ↩️ returned':'')+'</div></div>';
+          '<div class="hsb"><span class="shift-dot '+sh+'"></span>'+(sh==='morning'?'Morning':'Evening')+' • '+(d.customerName||d.customerId)+' • '+(d.time||'')+(d.canGiven?' • 🫙 given':'')+(d.canReturned?' • ↩️ '+(d.canReturnedCount||1)+' returned':'')+'</div></div>';
       }).join('');
   }catch(e){
     el.innerHTML='<div class="empty"><div class="ei">⚠️</div><p>Error: '+esc(e.message)+'</p></div>';
