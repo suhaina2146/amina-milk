@@ -45,12 +45,15 @@ async function getUserRole(uid){
 
 // ── CUSTOMERS ──
 function genCustId(){return"AM"+Date.now().toString(36).toUpperCase().slice(-5)+Math.floor(100+Math.random()*900);}
+// Short payload = simpler QR pattern = scans faster/more reliably. Old long codes still work.
 function genQR(cid){
-  return AM_PREFIX+btoa(unescape(encodeURIComponent(JSON.stringify({t:AM_TOKEN,id:cid,ts:Date.now()}))));
+  return AM_PREFIX+cid;
 }
 function validateQR(raw){
   try{
     if(!raw||!raw.startsWith(AM_PREFIX))return null;
+    var body=raw.slice(AM_PREFIX.length);
+    if(/^[A-Za-z0-9]{4,24}$/.test(body))return body.toUpperCase();
     var p=JSON.parse(decodeURIComponent(escape(atob(raw.replace(AM_PREFIX,"")))));
     return p.t===AM_TOKEN?p.id:null;
   }catch{return null;}
@@ -125,13 +128,23 @@ async function submitDelivery(d){
   d.date=ds;
   d.time=new Date().toLocaleTimeString("en-IN");
   if(!d.shift)d.shift="morning";
-  d.canGiven=!!d.canGiven;d.canReturned=!!d.canReturned;
-  var ref=await db.collection("deliveries").add(d);
-  var canNet=(d.canGiven?1:0)-(d.canReturned?1:0);
-  if(d.customerId&&(d.canGiven||d.canReturned)){
-    db.collection("customers").doc(d.customerId).update({cansHeld:firebase.firestore.FieldValue.increment(canNet)}).catch(function(e){console.warn("cansHeld:",e.message);});
+  var retIds=Array.isArray(d.returnCanIds)?d.returnCanIds.filter(Boolean):[];
+  d.canGiven=!!d.canGiven;d.canReturned=retIds.length>0;d.canReturnedCount=retIds.length;d.returnCanIds=retIds;
+  var ref=db.collection("deliveries").doc();
+  var batch=db.batch(),SV=firebase.firestore.FieldValue.serverTimestamp();
+  batch.set(ref,d);
+  if(d.canGiven){
+    batch.set(db.collection("cans").doc(),{customerId:d.customerId||"",customerName:d.customerName||"",givenDate:d.date,givenShift:d.shift,givenBy:d.staffId||"",givenByName:d.staffName||"",givenAt:SV,deliveryId:ref.id,status:"pending"});
+  }
+  retIds.forEach(function(id){
+    batch.update(db.collection("cans").doc(id),{status:"returned",returnedDate:d.date,returnedShift:d.shift,returnedBy:d.staffId||"",returnedByName:d.staffName||"",returnedAt:SV});
+  });
+  var canNet=(d.canGiven?1:0)-retIds.length;
+  if(d.customerId&&canNet!==0){
+    batch.update(db.collection("customers").doc(d.customerId),{cansHeld:firebase.firestore.FieldValue.increment(canNet)});
     CACHE.del("customers");
   }
+  await batch.commit();
   db.collection("meta").doc("stats").update({
     totalDeliveries:firebase.firestore.FieldValue.increment(1),
     totalMilkLitres:firebase.firestore.FieldValue.increment(d.deliveredQty||0),
@@ -207,6 +220,26 @@ async function getDeliveries(f){
     if(dd!==0)return dd;
     return(b.time||"").localeCompare(a.time||"");
   });
+  return list;
+}
+
+// ── CANS LEDGER (one record per can given; stays "pending" until returned) ──
+async function getPendingCans(cid){
+  var snap=await db.collection("cans").where("customerId","==",cid).where("status","==","pending").get();
+  var list=snap.docs.map(function(d){return Object.assign({id:d.id},d.data());});
+  list.sort(function(a,b){return(a.givenDate||"").localeCompare(b.givenDate||"");});
+  return list;
+}
+async function getCans(f){
+  f=f||{};
+  var q=db.collection("cans");
+  if(f.customerId)q=q.where("customerId","==",f.customerId);
+  if(f.status)q=q.where("status","==",f.status);
+  var snap=await q.limit(5000).get();
+  var list=snap.docs.map(function(d){return Object.assign({id:d.id},d.data());});
+  if(f.dateFrom)list=list.filter(function(c){return(c.givenDate||"")>=f.dateFrom;});
+  if(f.dateTo)list=list.filter(function(c){return(c.givenDate||"")<=f.dateTo;});
+  if(f.shift)list=list.filter(function(c){return c.givenShift===f.shift;});
   return list;
 }
 
@@ -294,11 +327,11 @@ async function getStats(){
       morningCount:dels.filter(function(d){return d.shift==="morning";}).length,
       eveningCount:dels.filter(function(d){return d.shift==="evening";}).length,
       cansGiven:dels.filter(function(d){return d.canGiven;}).length,
-      cansReturned:dels.filter(function(d){return d.canReturned;}).length,
+      cansReturned:dels.reduce(function(s,d){return s+(d.canReturnedCount||(d.canReturned?1:0));},0),
       cansGivenM:dels.filter(function(d){return d.canGiven&&d.shift==="morning";}).length,
       cansGivenE:dels.filter(function(d){return d.canGiven&&d.shift==="evening";}).length,
-      cansRetM:dels.filter(function(d){return d.canReturned&&d.shift==="morning";}).length,
-      cansRetE:dels.filter(function(d){return d.canReturned&&d.shift==="evening";}).length,
+      cansRetM:dels.filter(function(d){return d.shift==="morning";}).reduce(function(s,d){return s+(d.canReturnedCount||(d.canReturned?1:0));},0),
+      cansRetE:dels.filter(function(d){return d.shift==="evening";}).reduce(function(s,d){return s+(d.canReturnedCount||(d.canReturned?1:0));},0),
       cansOut:cSnap.docs.reduce(function(s,c){return s+Math.max(0,c.data().cansHeld||0);},0)
     };
   }catch(e){
