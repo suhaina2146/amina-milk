@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
-<title>AMINA MILK – Milkman</title>
+<title>AMINA MILKk – Milkman</title>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js" onerror="var j=document.createElement('script');j.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(j)"></script>
 <script src="https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js"></script>
 <script src="firebase.js"></script>
 <style>
@@ -356,7 +357,7 @@ input[type=number]{-moz-appearance:textfield;}
 </head>
 <body>
 <div id="guard">
-  <div class="g-logo">🥛</div>
+  <div class="g-logo">🥛lllll</div>
   <div class="g-txt">AMINA MILK</div>
   <div class="spin"></div>
 </div>
@@ -1066,45 +1067,69 @@ async function toggleTorch(){
     toast(_torchOn?'Torch on':'Torch off','inf',1500);
   }catch(e){toast('Torch not supported','inf',2000);}
 }
+var _bd=null,_bdBusy=false,_lastTick=0,_badQRShown=0;
 function _decodeTick(){
   if(!_scanActive)return;
+  _scanAnimId=requestAnimationFrame(_decodeTick);
+  var now=Date.now();if(now-_lastTick<90)return;_lastTick=now;
   var vid=document.getElementById('scanVideo'),cv=document.getElementById('scanCanvas');
-  if(!vid||!cv||vid.readyState<2){_scanAnimId=requestAnimationFrame(_decodeTick);return;}
-  cv.width=vid.videoWidth;cv.height=vid.videoHeight;
+  if(!vid||!cv||vid.readyState<2||!vid.videoWidth)return;
+  var sc=Math.min(1,720/vid.videoWidth),w=Math.round(vid.videoWidth*sc),h=Math.round(vid.videoHeight*sc);
+  if(cv.width!==w)cv.width=w;if(cv.height!==h)cv.height=h;
   var ctx=cv.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(vid,0,0,cv.width,cv.height);
-  if(window.ZXing){
+  ctx.drawImage(vid,0,0,w,h);
+  var text=null;
+  /* 1) jsQR */
+  if(window.jsQR){
+    try{var img=ctx.getImageData(0,0,w,h);var r=window.jsQR(img.data,w,h,{inversionAttempts:'attemptBoth'});if(r&&r.data)text=r.data;}catch(ex){}
+  }
+  /* 2) ZXing fallback */
+  if(!text&&window.ZXing){
     try{
       var lum=new window.ZXing.HTMLCanvasElementLuminanceSource(cv);
-      var bin=new window.ZXing.HybridBinarizer(lum);
-      var bmp=new window.ZXing.BinaryBitmap(bin);
-      var res=new window.ZXing.QRCodeReader().decode(bmp);
-      if(res&&res.text){_onQRDetected(res.text);return;}
+      var res=new window.ZXing.QRCodeReader().decode(new window.ZXing.BinaryBitmap(new window.ZXing.HybridBinarizer(lum)));
+      if(res&&res.text)text=res.text;
     }catch(ex){}
   }
-  if(_scanActive)_scanAnimId=requestAnimationFrame(_decodeTick);
+  if(text){_onQRDetected(text);return;}
+  /* 3) Native BarcodeDetector (async, Chrome/Android) */
+  if(!_bdBusy&&'BarcodeDetector' in window){
+    if(_bd===null){try{_bd=new window.BarcodeDetector({formats:['qr_code']});}catch(e){_bd=false;}}
+    if(_bd){
+      _bdBusy=true;
+      _bd.detect(cv).then(function(a){_bdBusy=false;if(_scanActive&&a&&a[0]&&a[0].rawValue)_onQRDetected(a[0].rawValue);}).catch(function(){_bdBusy=false;});
+    }
+  }
 }
 function validateQRData(raw){
   if(!raw||typeof raw!=='string')return null;
   raw=raw.trim();
-  if(!raw.startsWith(AM_PREFIX))return null;
-  var b64=raw.slice(AM_PREFIX.length).replace(/-/g,'+').replace(/_/g,'/');
-  while(b64.length%4!==0)b64+='=';
+  var body=raw.indexOf(AM_PREFIX)===0?raw.slice(AM_PREFIX.length):raw;
+  /* new short format (AMINAMILK://AM123456) or a plain customer ID */
+  if(/^[A-Za-z0-9]{4,24}$/.test(body))return body.toUpperCase();
+  /* old long format: base64 JSON payload */
   try{
+    var b64=body.replace(/-/g,'+').replace(/_/g,'/');
+    while(b64.length%4!==0)b64+='=';
     var bytes=new Uint8Array(atob(b64).split('').map(function(c){return c.charCodeAt(0);}));
     var p=JSON.parse(new TextDecoder('utf-8').decode(bytes));
-    return(p&&p.t===AM_TOKEN&&p.id)?p.id:null;
+    return(p&&p.id)?String(p.id):null;
   }catch(e){return null;}
 }
 function _onQRDetected(rawData){
   var now=Date.now();
-  if(now-_lastScanTime<3000&&rawData===_lastQRRaw){if(_scanActive)_scanAnimId=requestAnimationFrame(_decodeTick);return;}
+  if(now-_lastScanTime<3000&&rawData===_lastQRRaw)return;
   var cid=validateQRData(rawData);
-  if(!cid){if(_scanActive)_scanAnimId=requestAnimationFrame(_decodeTick);return;}
+  if(!cid){
+    if(now-_badQRShown>2500){_badQRShown=now;setScanStatus('⚠️ QR read but not an Amina Milk customer code','err');}
+    return;
+  }
   _lastQRRaw=rawData;_lastScanTime=now;
   if(navigator.vibrate)navigator.vibrate([80,40,80]);
   setScanStatus('✅ QR detected — loading customer…','ok');
-  _scanActive=false;collapseViewport();
+  _scanActive=false;
+  if(_scanAnimId){cancelAnimationFrame(_scanAnimId);_scanAnimId=null;}
+  collapseViewport();
   document.getElementById('scanIdleUI').style.display='none';
   fetchAndShowScanResult(cid,false);
 }
@@ -1116,21 +1141,32 @@ async function doManualLookup(){
   await fetchAndShowScanResult(raw,true);
 }
 async function fetchAndShowScanResult(cid,isManual){
-  document.getElementById('scanResult').style.display='block';
-  document.getElementById('scanResult').innerHTML='<div style="padding:32px;text-align:center"><div class="spin" style="margin:0 auto"></div></div>';
+  var box=document.getElementById('scanResult');
+  box.style.display='block';
+  box.innerHTML='<div style="padding:32px;text-align:center"><div class="spin" style="margin:0 auto"></div></div>';
+  var retry='<button class="scan-another-btn" onclick="resumeScanning()">📷 Try Again</button>';
   try{
     var cust=CUSTS.find(function(c){return(c.customerId||c.id)===cid||c.mobile===cid;});
+    if(!cust){
+      try{
+        var snap=await db.collection('customers').doc(cid).get();
+        if(snap.exists)cust=Object.assign({id:snap.id},snap.data());
+      }catch(e){if(e&&e.code==='permission-denied')throw e;}
+    }
     if(!cust)cust=await getCustomerById(cid);
+    if(cust&&cust.active===false)cust=null;
     if(cust&&!CUSTS.find(function(c){return(c.customerId||c.id)===(cust.customerId||cust.id);}))CUSTS.push(cust);
     if(!cust){
       setScanStatus('⚠️ Customer not found: '+cid,'err');
-      document.getElementById('scanResult').innerHTML='<div class="scan-result-inner"><div class="empty"><div class="ei">❓</div><p>Customer not found</p></div><button class="scan-another-btn" onclick="resumeScanning()">📷 Try Again</button></div>';
+      box.innerHTML='<div class="scan-result-inner"><div class="empty"><div class="ei">❓</div><p>Customer not found<br><small>ID: '+esc(cid)+'<br>Make sure this customer exists in the current database, or regenerate their QR in the admin panel.</small></p></div>'+retry+'</div>';
       return;
     }
     showScanResult(cust);setScanStatus('✅ '+cust.name+' — select qty & submit','ok');
   }catch(e){
-    setScanStatus('⚠️ Network error','err');
-    document.getElementById('scanResult').innerHTML='<div class="scan-result-inner"><div class="empty"><div class="ei">⚠️</div><p>Network error</p></div><button class="scan-another-btn" onclick="resumeScanning()">📷 Try Again</button></div>';
+    var perm=e&&e.code==='permission-denied';
+    var msg=perm?'Permission denied — publish the Firestore security rules for this project':(e&&e.message)||'Network error';
+    setScanStatus('⚠️ '+msg,'err');
+    box.innerHTML='<div class="scan-result-inner"><div class="empty"><div class="ei">⚠️</div><p>'+esc(msg)+'</p></div>'+retry+'</div>';
   }
 }
 var _scanQty=1;
